@@ -58,11 +58,25 @@ def main() -> int:
     parser.add_argument("--calibrated", action="store_true", help="opțiune istorică; pentru calibrare neutră folosește scriptul foto --neutral-image")
     parser.add_argument("--config", type=Path, help="configurație pentru demo-ul istoric")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--ui", action="store_true", help="aplicație desktop P3 + P2 + geometrie REALĂ; fără surse automate")
     modes.add_argument("--demo", action="store_true", help="UI + motor P2 + FakePredictor (istoric)")
     modes.add_argument("--ui-demo", action="store_true", help="UI P3 + scenariu DemoEngine (istoric)")
     modes.add_argument("--terminal", type=Path, metavar="FIȘIER", help="compatibilitate: citire/progres simplu")
     parser.add_argument("--no-model", action="store_true", help="compatibilitate --terminal: nu încarcă modelul")
+    parser.add_argument("--calibration-profile", type=Path, help="profil geometric individual pentru --ui")
+    parser.add_argument("--engagement-model", type=Path, help="pachet P1 local opțional pentru --ui")
+    parser.add_argument("--orientation-config", type=Path, help="ipoteze experimentale ale indicelui vizual pentru --ui, JSON")
     args = parser.parse_args()
+    if args.ui:
+        if args.command or args.input:
+            parser.error("--ui pornește fără surse; selectează fișierul în fereastră")
+        from .desktop import launch
+        try:
+            return launch(model_path=args.face_landmarker_model, output_root=args.output_dir,
+                          calibration_path=args.calibration_profile, engagement_model=args.engagement_model,
+                          orientation_config_path=args.orientation_config)
+        except (OSError, ValueError, TypeError) as error:
+            parser.error(str(error))
     if args.command:
         if not args.input:
             parser.error("--input este obligatoriu pentru image/video")

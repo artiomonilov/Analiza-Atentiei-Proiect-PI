@@ -1,0 +1,17 @@
+{
+  "yaw_tolerance_deg": 30.0,
+  "pitch_tolerance_deg": 20.0,
+  "iris_x_tolerance": 0.20,
+  "iris_y_tolerance": 0.20,
+  "window_seconds": 10.0,
+  "max_gap_ms": 500,
+  "min_valid_seconds": 2.0,
+  "min_coverage": 0.60,
+  "min_samples": 10,
+  "max_samples": 4096,
+  "calibration_seconds": 2.0,
+  "calibration_min_samples": 12,
+  "calibration_timeout_seconds": 15.0,
+  "calibration_head_spread_deg": 5.0,
+  "calibration_iris_spread": 0.04
+}

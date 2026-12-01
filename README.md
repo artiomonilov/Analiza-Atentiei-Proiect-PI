@@ -1,12 +1,201 @@
 # Analiza atenției și angajamentului — laborator video
 
+## Arhitectura generală a aplicației
+
+### 1. Introducere
+
+Aplicația integrată separă **P1 — analiză facială și modele**, **P2 — captură și motor video** și **P3 — interfață PySide6**. Desktopul REAL folosește o singură captură per sursă, reutilizează rezultatele MediaPipe pentru geometrie și indicele experimental de orientare vizuală și păstrează separat predictorul ML de angajament. Nu măsoară atenția cognitivă. Schema descrie codul local din `integration/artiom-ilie-ema-ui`, inclusiv modificările de integrare necomise; nu este o promisiune că toate sunt deja publicate pe remote.
+
+### 2. Schema principală
+
+Săgețile arată comenzi/date și apeluri cu răspuns. Geometria rulează în workerul sursei; **InferenceWorker este unic numai pentru predictorul ML**, nu pentru toate operațiile MediaPipe/YuNet. Fluxurile alternative de jos se pornesc separat, explicit.
+
+```mermaid
+flowchart TB
+    USER["Utilizator / materiale autorizate"] --> ENTRY["__main__.py / desktop.py / start-desktop.ps1"]
+    COMMON["Comun: contracts.py + config.py<br/>SourceConfig, FramePacket, PreparedSequence, rezultate"]
+    subgraph P3["P3 - Interfață, firul Qt principal"]
+        UI["ui/main_window.py<br/>Surse explicite, Start / Stop / Restart"]
+        CARD["ui/source_card.py + orientation_trend.py<br/>Preview asociat cadrului, geometrie, indice 0-100 sau N/A"]
+        HIST["ui/history.py<br/>Istoric P1 limitat și export CSV"]
+    end
+    ENTRY --> UI
+    UI -->|"comenzi + SourceConfig"| CTRL
+    COMMON -.-> CTRL
+    COMMON -.-> ML
+    subgraph P2["P2 - Motor și video"]
+        CTRL["engine/controller.py<br/>EngineController + ResultGate"]
+        SW["engine/workers.py: SourceWorker<br/>un QThread per sursă / rulare"]
+        SRC["video/sources.py + video_processor.FrameClock<br/>FileSource / LiveSource; o captură per sursă"]
+        DET["video/preprocessing.py + video/tracking.py<br/>YuNet, casete / cropuri, tracking IoU"]
+        PREP["video/sequences.py + video/preprocessing.prepare_bgr<br/>SequenceBuilder per track; RGB float32 TCHW"]
+        SCHED["engine/scheduler.py: LatestScheduler<br/>cozi limitate; alternare surse; înlocuire pending"]
+        IW["engine/workers.py: InferenceWorker<br/>un singur QThread pentru predictorul ML"]
+        STORE["PreviewStore / FeatureStore + engine/stats.py<br/>ultimele date, notificări limitate, statistici"]
+        BRIDGE["engine/facial.py: FacialAnalysisSession<br/>adaptor geometric executat în SourceWorker"]
+        CTRL -->|"creează / oprește"| SW
+        SW -->|"read"| SRC
+        SRC -->|"BGR + frame_id + timp"| DET
+        DET -->|"FramePacket + track_ids"| BRIDGE
+        DET -->|"crop BGR per track"| PREP
+        PREP -->|"InferenceRequest / PreparedSequence"| SCHED
+        SCHED -->|"o cerere la un moment dat"| IW
+        DET -->|"preview"| STORE
+        STORE -->|"poll + signals Qt; source_id / run_id"| CTRL
+        IW -->|"PredictionResult / MODEL_UNAVAILABLE"| CTRL
+    end
+    subgraph P1G["P1 - Geometrie și analiză temporală reutilizabile"]
+        LM["face_landmarker.py: MediaPipe Tasks VIDEO<br/>o instanță per sursă / rulare, maximum o față"]
+        GEOM["head_pose.py + eye_features.py<br/>matrice 4x4, yaw / pitch / roll, EAR și iris"]
+        TEMP["temporal_analysis.py<br/>ferestre 5 / 10 / 30 s, clipiri cu praguri individuale"]
+        ORIENT["ai/visual_orientation.py<br/>VisualOrientationEstimator, referință explicită, fereastră 10 s<br/>100 * (0.60 * head + 0.40 * eyes); nu atenție validată"]
+        DTO["facial_features.py + video_processor.measurement<br/>FacialFeatureResult / VideoMeasurement / availability"]
+        BRIDGE -->|"cadrul deja capturat"| LM
+        LM -->|"landmarks + matrice; asociere YuNet verificată"| GEOM
+        GEOM -->|"VideoMeasurement"| TEMP
+        GEOM -->|"yaw / pitch + irisuri existente"| ORIENT
+        TEMP --> DTO
+        ORIENT --> DTO
+        DTO -->|"AnalyzedPreview + rezultat același cadru"| STORE
+    end
+    subgraph P1ML["P1 - Predictor ML opțional, separat de geometrie"]
+        PKG["ai/package.py + ai/models.py + models.EngagementModel<br/>manifest.json + weights.pt; MobileNetV3 + mean / GRU"]
+        ML["ai/predictor.py: RealPredictor<br/>PreparedSequence -> ModelOutput, niveluri 0-3"]
+        DATA["ai/data.py + ai/evaluation.py + metrics.py<br/>manifest / cache NPZ / comparații offline"]
+        PKG -->|"pachet local compatibil, încărcat o dată"| ML
+        DATA -.->|"cache NPZ / validare offline prin CLI"| ML
+        IW -->|"predict, fără altă preprocesare"| ML
+        ML -->|"ModelOutput către worker"| IW
+    end
+    CTRL -->|"geometrie + preview sincronizat"| CARD
+    CTRL -->|"rezultate P1 separate"| HIST
+    subgraph EXP["Sistem experimental local, separat de controlul desktop D01"]
+        CAL["calibration.py / calibrate_session.py<br/>profil C01: neutru, EAR, irisuri"]
+        PLAN["experimental.py / experimental_session.py<br/>C01 -> D01 -> Freeze -> V01; hashuri și proveniență"]
+        DASH["ui/experimental_dashboard.py + dashboard_data.py<br/>PySide6 QtCharts; sesiuni, video pentru adnotare manuală"]
+        VAL["validation.py / run_validation.py<br/>coverage, clipiri, stabilitate; erori numai cu referințe"]
+        CAL --> PLAN
+        CAL -->|"profil opțional"| BRIDGE
+        PLAN -->|"plan înghețat: CLI D / V"| BRIDGE
+        DASH -->|"CSV + marcaje independente + configurație"| VAL
+        PLAN --> VAL
+    end
+    subgraph FILES["Stocare locală și exporturi"]
+        GEOOUT["facial_export.py + orientation_export.py<br/>measurements / temporal / blinks CSV<br/>visual_orientation CSV / JSONL / JSON + summary / receipt JSON"]
+        MLCSV["CSV istoric P1; separat de CSV geometric"]
+        REPORT["SessionStore, profils / plan JSON, conditions / manual CSV<br/>report.json + metrics.csv + comparații"]
+    end
+    BRIDGE -->|"scriere incrementală, independentă de UI"| GEOOUT
+    GEOOUT -->|"încărcare după Stop / EOF"| DASH
+    UI -->|"deschide dashboard după închiderea exportului"| DASH
+    HIST --> MLCSV
+    VAL --> REPORT
+    DASH --> REPORT
+    subgraph OTHER["Fluxuri alternative explicite, nu rulează în paralel automat"]
+        ALT["pipeline.py / vision.py / model_stats.py / terminal.py<br/>CLI imagine / video; expresii HF opționale"]
+        SOLO["run_video_analysis.py + video_processor.VideoProcessor<br/>geometrie standalone, fără motor P2"]
+        DEMO["--demo: FakePredictor + motor P2<br/>--ui-demo: DemoEngine; SIMULARE"]
+        LEGACY["app.py / legacy_ui.py / runtime.py<br/>prototip păstrat; run.ps1"]
+    end
+    ENTRY -.->|"image / video / --terminal"| ALT
+    ALT -->|"frames / windows CSV, summary JSON, errors.log"| REPORT
+    SOLO -->|"numai CSV-urile faciale"| GEOOUT
+    ENTRY -.->|"numai flag explicit"| DEMO
+    USER -.->|"run_video_analysis.py explicit"| SOLO
+    USER -.->|"run.ps1 / app.py explicit"| LEGACY
+```
+
+Sursă editabilă: [system-architecture.mmd](docs/diagrams/system-architecture.mmd). Diagrame separate: [traseu video](docs/system-architecture.md#5-detailed-video-data-flow) și [C01 → D01 → Freeze → V01](docs/system-architecture.md#10-calibration--validation).
+
+### 3. Module principale
+
+| Modul | Responsabilitate | Tehnologii | Intrare | Ieșire |
+|---|---|---|---|---|
+| `desktop.py`, `__main__.py` | Compunere REAL / alegerea modului | Python, PySide6 | Argumente, căi locale | Motor injectat în UI |
+| `ui/main_window.py`, `source_card.py`, `orientation_trend.py`, `history.py` | P3: surse explicite, control, preview, istoric/export | PySide6, QPainter, Signal/Slot | Rezultate și stări P2 | Widgeturi, comenzi, CSV P1 |
+| `engine/controller.py`, `workers.py`, `scheduler.py`, `stats.py` | P2: lifecycle, QThread per sursă, worker ML unic, cozi limitate | QtCore, threading | SourceConfig / cadre / cereri | Preview, features, PredictionResult, status |
+| `video/sources.py`, `tracking.py`, `preprocessing.py`, `sequences.py` | P2: captură, timestampuri, YuNet, IoU, secvențe | OpenCV, NumPy | Video / cameră / rețea explicită | FramePacket, cropuri, PreparedSequence |
+| `engine/facial.py`, `facial_features.py` | Adaptor integrare P2/P1 și asociere sigură cadru-track | Python, NumPy | FramePacket deja capturat | FacialFeatureResult, AnalyzedPreview |
+| `face_landmarker.py`, `head_pose.py`, `eye_features.py` | P1: landmarks, rotație SVD, EAR și iris | MediaPipe, NumPy | BGR, model .task | Unghiuri / ochi cu availability |
+| `temporal_analysis.py`, `ai/visual_orientation.py` | P1: ferestre, clipiri individuale, aliniere experimentală | Python, NumPy pentru temporal | Măsurători și referință | TemporalUpdate, indice 0–100 / N/A |
+| `ai/data.py`, `models.py`, `package.py`, `predictor.py`, `evaluation.py` din `ai/` | P1: cache/manifest, model local, inferență și comparații | NumPy; PyTorch/Torchvision opționale | PreparedSequence și pachet valid | ModelOutput sau MODEL_UNAVAILABLE |
+| `contracts.py`, `config.py` | Contractul comun P1/P2/P3 | Python, NumPy | Date și configurație | Tipuri validate, preprocessing_id |
+| `facial_export.py`, `orientation_export.py` | Export incremental geometric și sidecar indice | CSV, JSON, JSONL | Măsurători / evenimente / scor | Fișiere per sursă/rulare |
+| `calibration.py`, `experimental.py`, `validation.py`, `dashboard_data.py`, `ui/experimental_dashboard.py` | Profile C, dezvoltare D, freeze, V, adnotări/rapoarte | NumPy, PySide6 QtCharts | CSV, referințe independente, plan | Metrici justificate, sesiuni și rapoarte |
+| `pipeline.py`, `vision.py`, `model_stats.py`, `video_processor.py`, `legacy_*` | Fluxuri CLI / standalone / legacy separate | OpenCV, HF opțional, Qt legacy | Surse/argumente explicite | Rapoarte sau UI alternativă |
+
+Inventarul complet cu **65 fișiere Python de pachet + 7 scripturi root + 3 launchere**, simboluri, intrări/ieșiri și **188 muchii de import interne** este în [system-module-inventory.md](docs/system-module-inventory.md).
+
+### 4. Traseul unui videoclip
+
+Utilizatorul alege sursa → `MainWindow` trimite Start → `EngineController` creează un run → `SourceWorker` citește cadrele → YuNet și tracking → `FacialAnalysisSession` reutilizează cadrul pentru o singură inferență MediaPipe → cap/ochi → temporal și indice vizual → export incremental și preview sincronizat în UI. Separat, cropurile formează secvențe pentru scheduler și RealPredictor, dacă există pachet valid. După Stop/EOF și închiderea exporturilor, dashboardul poate încărca măsurătorile. Video-ul pentru adnotare se deschide separat, explicit, fără a reporni analiza.
+
+### 5. Tehnologii folosite
+
+Python, NumPy și PySide6 sunt baza declarată. **OpenCV** asigură captură/YuNet, **MediaPipe Tasks** furnizează reperele, **QtCharts** este folosit de dashboard, iar curba indicelui din card folosește QPainter. **PyTorch/Torchvision** sunt opționale pentru modelul ML și cercetarea offline. **Transformers/Hugging Face + Pillow** aparțin CLI-ului separat de expresii. pytest/pytest-qt sunt pentru testare; Matplotlib este opțional pentru rapoarte cu grafice. PyQt5 este numai fallback legacy. Extra-ul istoric scikit-learn este declarat, dar metricile curente folosesc NumPy. [Utilizări, versiuni și dependențe absente](docs/system-architecture.md#3-external-dependencies).
+
+### 6. Pornire și instrumente
+
+Din rădăcina checkout-ului integrat, într-un venv pregătit pentru acel checkout. În worktree, selectează explicit codul acestuia pentru a evita importul unei instalări de pe alt branch:
+
+```powershell
+$env:PYTHONPATH = Join-Path (Get-Location) 'src'
+$env:PYTHONUTF8 = '1'
+
+# REAL: folosește un venv existent; nu pornește surse automat
+.\start-desktop.ps1
+# Echivalent Python, cu modelul local disponibil
+python -m audience_analysis --ui --face-landmarker-model models/face_landmarker.task
+
+# DEMO: simulări explicite
+python -m audience_analysis --demo --config configs/demo.json
+python -m audience_analysis --ui-demo
+
+# P2 integrat, fără widgeturi; înlocuiește calea cu un video autorizat
+python -m audience_analysis.engine.cli --source "C:\date\D01.mp4" --model models/face_landmarker.task --output-dir results/p2 --session-id D01 --role development
+
+# Dashboard și ajutor pentru calibrare / sesiuni / validare / pachet P1
+python run_dashboard.py
+python calibrate_session.py --help
+python experimental_session.py --help
+python run_validation.py --help
+python -m audience_analysis.ai.cli --help
+```
+
+Pentru indice: în REAL pornește videoclipul, apasă **Calibrează referința vizuală** și menține poziția până la READY; scorul se calculează din date noi după calibrare. Formula este `100 * (0.60 * head_alignment + 0.40 * eye_alignment)`, cu toleranțe experimentale configurabile. Nu necesită ponderi de angajament. Inițial și la acoperire insuficientă apare N/A.
+
+Instalarea și CLI-urile alternative sunt păstrate mai jos; lista completă de entry points și aliasuri este în [lifecycle și comenzi](docs/system-architecture.md#13-runtime-lifecycle). Modelul `.task` și ponderile/cache-urile nu se obțin automat din Git sau prin instalarea pachetelor.
+
+### 7. Arhitectura detaliată
+
+[Documentație completă](docs/system-architecture.md) · [Inventar pe fișiere](docs/system-module-inventory.md) · [Raportul verificării](docs/system-architecture-verification.md). Include fluxuri P1/P2/P3, contracte, fire, surse, lifecycle, exporturi, moduri legacy și protocolul C/D/V. Diagramele Mermaid sunt editabile în [docs/diagrams/](docs/diagrams/).
+
+### 8. Limite actuale
+
+RealPredictor este implementat, dar nu este livrat un model real de angajament evaluat: canalul poate raporta MODEL_UNAVAILABLE în timp ce geometria continuă. MediaPipe procesează maximum o față și cere asociere sigură cu trackingul P2. Indicele vizual reprezintă aliniere față de o referință, cu `validated_for_attention=false`; nu este procent de atenție.
+
+Desktopul REAL configurează sesiuni D01; evaluarea V01 cu plan înghețat se face prin instrumentele experimentale dedicate. Referința indicelui este specifică rulării și nu este transferată prin planul C→V; nici scorul nu are încă validare independentă. Dashboardul analizează CSV-ul geometric; sidecarurile scorului nu au un panou propriu acolo. Testele sintetice nu sunt validare pe persoane. [Limitări complete](docs/system-architecture.md#16-current-limitations).
+
+
+## Pipeline integrat P2 + geometrie Artiom
+
+Pe `integration/artiom-ilie-video`, `python -m audience_analysis.engine.cli`
+folosește efectiv EngineController/SourceWorker: o captură P2, YuNet/tracking,
+MediaPipe reutilizat, head pose/ochi și analiză temporală, cu export incremental
+pentru dashboard. P1 rămâne separat; fără pachet real apare MODEL_UNAVAILABLE.
+Nu este implementat un scor de atenție. Comenzile verificate, contractele,
+testele și limitările sunt în [raportul integrării](docs/artiom-ilie-integration.md).
+În worktree setează PYTHONPATH la propriul director `src`, ca să nu imporți
+versiunea instalată a altui branch. Demo-ul UI existent nu activează implicit
+geometria și nu reprezintă această comandă integrată.
+
 Prototip Python pentru **experimente pe materiale autorizate**, cu aplicație desktop, preprocesare comună și comparație R0/R1/R2. Etichetele estimate nu sunt măsurători ale atenției și nu sunt destinate evaluării sau monitorizării operaționale a studenților.
 
 Starea curentă a ramurii și toate taskurile P1: [bilanțul de finalizare](docs/artiom-branch-completion.md). Mediul separat verificat și versiunile: [docs/environment.md](docs/environment.md). Predictorul P1, manifestele și comparațiile sunt documentate în [docs/p1-data-model.md](docs/p1-data-model.md). Nu este furnizat un model de angajament evaluat pe DAiSEE.
 
 ## Interfață de terminal pentru cadre și videoclipuri
 
-Pipeline-ul rulează exclusiv în terminal, primește o imagine sau un videoclip local, citește videoclipul incremental și exportă rapoarte. Nu salvează imagini cu fețe și nu identifică persoane.
+Acest flux CLI rulează în terminal, primește o imagine sau un videoclip local, citește videoclipul incremental și exportă rapoarte. Nu salvează imagini cu fețe și nu identifică persoane.
 
 ```powershell
 py -3.13 -m venv .venv-local
@@ -136,7 +325,7 @@ Codul anterior a fost păstrat în același pachet. Contractele lui sunt în `le
 Țintă de compatibilitate a sursei: Python 3.11/3.12. Calculatorul disponibil are Python **3.13.2**, pe care au fost executate verificările curente; 3.11/3.12 necesită verificare separată. Nu este necesară instalarea pachetelor AI/video pentru mini-template.
 
 ```powershell
-python -m venv .venv
+python -m venv .venv-local
 .\.venv-local\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
@@ -156,10 +345,10 @@ Mediul `.venv` existent este păstrat. Verificările de consolidare folosesc `.v
 # P3: scenariu independent, fără motorul P2
 .\.venv-local\Scripts\python.exe -m audience_analysis --ui-demo
 
-# Integrare P1/P2/P3, numai simulare
+# Mini-template P1/P2/P3, numai simulare (pentru REAL vezi --ui de mai sus)
 .\.venv-local\Scripts\python.exe -m audience_analysis --demo --config configs/demo.json
 
-# Fără flag: ajutor și mesaj că modelul real nu este configurat
+# Fără flag: afișează ajutorul, fără pornirea surselor
 .\.venv-local\Scripts\python.exe -m audience_analysis
 ```
 
@@ -172,12 +361,12 @@ Mediul `.venv` existent este păstrat. Verificările de consolidare folosesc `.v
 | Responsabil | Primul fișier de citit | Primul TODO |
 |---|---|---|
 | P1 — date și AI | [ai/README.md](src/audience_analysis/ai/README.md), apoi `ai/predictor.py` | Date autorizate, ponderi reale și evaluare/paritate Colab; infrastructura software este implementată |
-| P2 — motor și video | [engine/README.md](src/audience_analysis/engine/README.md), apoi `engine/controller.py` | P2-S3.1 în `video/sources.py`: adaptor real cooperativ și FramePacket corect |
-| P3 — interfață | [ui/README.md](src/audience_analysis/ui/README.md), apoi `ui/main_window.py` | P3-S2.1: formular/card prin comenzile motorului, fără captură sau AI în UI |
+| P2 — motor și video | [engine/README.md](src/audience_analysis/engine/README.md), apoi `engine/controller.py` | Validarea pe surse autorizate; adaptorul real, trackingul și FramePacket sunt implementate în integrare |
+| P3 — interfață | [ui/README.md](src/audience_analysis/ui/README.md), apoi `ui/main_window.py` | Verificare manuală UI pe surse autorizate; formularul și cardurile utilizează motorul injectat |
 
 Contractul comun este descris în [docs/contracts.md](docs/contracts.md). Fișele originale și promptul sunt păstrate în [docs/planning/](docs/planning/00_START_AICI.md), fără bifarea taskurilor. Cele trei notebookuri minimale sunt în `notebooks/template/`; notebookurile anterioare sunt păstrate și nu sunt rulate de taskul 04.
 
-Template-ul implementează contracte validate, FakePredictor determinist, sursă sintetică, pregătire comună, cozi limitate, QThread AI unic, invalidare run_id, UI injectată și helper CSV. RealPredictor P1 este acum funcțional pentru pachete locale validate și raportează MODEL_UNAVAILABLE la lipsa lor. Citirea/detecția reală în motorul template și UI-ul multi-sursă rămân integrare P2/P3; CLI-ul geometric separat nu le activează implicit.
+Template-ul implementează contracte validate, FakePredictor determinist, sursă sintetică, pregătire comună, cozi limitate, QThread AI unic, invalidare run_id, UI injectată și helper CSV. RealPredictor P1 este acum funcțional pentru pachete locale validate și raportează MODEL_UNAVAILABLE la lipsa lor. Citirea/detecția reală și UI-ul multi-sursă sunt implementate în fluxul integrat `--ui`; modurile simulate ale mini-template-ului nu le activează implicit.
 
 ### Testare
 
@@ -185,6 +374,97 @@ Template-ul implementează contracte validate, FakePredictor determinist, sursă
 .\.venv-local\Scripts\python.exe -m pytest
 ```
 
-Selecția implicită acoperă `tests/contracts`, `tests/ai`, `tests/video`, `tests/engine`, `tests/ui` și `tests/terminal`. Testele terminalului nu necesită dataset, cameră, rețea sau model. Testele anterioare `tests/test_*.py` sunt păstrate separat, pot necesita opționale și nu sunt declarate reexecutate în această livrare.
+Selecția implicită acoperă `tests/contracts`, `tests/ai`, `tests/video`, `tests/engine`, `tests/ui` și `tests/terminal`. Testele terminalului nu necesită dataset, cameră, rețea sau model. Testele anterioare `tests/test_*.py` sunt păstrate separat și pot necesita opționale. Verificarea arhitecturală din 24 noiembrie 2026 le-a inclus explicit: **366 passed, 3 deselected**, fără markerii de antrenare/checkpoint; comanda și limitele sunt în [raportul actual](docs/system-architecture-verification.md).
 
 Testele Qt folosesc implicit offscreen; aceasta nu echivalează cu verificarea vizuală manuală pe Windows. Vezi raportul verificării pentru comenzile executate și limite. Dacă folderul temporar al mediului restricționat nu permite scrierea, setează TEMP/TMP într-un subfolder `artifacts/tmp` și rulează pytest cu `--basetemp artifacts/pytest-task04`.
+# Aplicația desktop integrată P1 / P2 / P3
+
+Din worktree-ul UI, în PowerShell: `.\start-desktop.ps1`.
+Scriptul folosește un venv existent și modelul
+MediaPipe local; nu instalează și nu descarcă nimic. Alternativ, cu mediul și
+PYTHONPATH configurate: `python -m audience_analysis --ui
+--face-landmarker-model "C:\cale\face_landmarker.task"`.
+
+Modul REAL deschide formularul fără surse pornite. Alege video sau indexul
+camerei, modelul local și opțional profilul individual, apoi Pornește. Până la
+patru surse explicite folosesc același controller P2; fiecare are preview și
+rezultate separate. Head Pose, EAR, irisuri și temporal rămân geometrie; lipsa
+ponderilor P1 apare MODEL_UNAVAILABLE și nu oprește geometria. După Stop/EOF,
+exportă măsurătorile și evenimentele sau deschide dashboardul existent din UI.
+`--demo` și `--ui-demo` rămân SIMULARE. Raport: [integrarea UI](docs/p1-p2-p3-ui-integration.md).
+# Indice experimental de orientare vizuală
+
+Aplicația REAL afișează acum **Indice experimental de orientare vizuală**,
+0–100, calculat din geometria existentă. Este aliniere față de o referință,
+nu procent sau probabilitate de atenție. Nu necesită ponderile de angajament P1.
+
+Pornește `.\start-desktop.ps1`, alege un video autorizat și apasă Pornește,
+apoi **Calibrează referința vizuală**. Menține poziția de referință cu ambii
+ochi observabili până la READY. După calibrare se colectează date noi pentru
+fereastra de 10 s. Inițial și la date insuficiente apare N/A. Pentru alte
+ipoteze configurabile: `.\start-desktop.ps1 -OrientationConfig configs/visual_orientation.example.json`.
+
+Referința se reface după restart sau schimbarea trackului. Fără față nu se
+inventează scor zero. Exporturile existente includ sidecaruri CSV/JSONL/JSON
+ale indicelui. [Formula, testele și limitările](docs/visual-orientation.md).
+
+# Clasificator tabular Mendeley V3 (offline)
+
+Model ML antrenat efectiv și separat de MobileNetV3/GRU, fără activare în UI.
+Clasifică etichetele datasetului, nu măsoară atenția cognitivă. Pachetul local
+este în `artifacts/tabular-v3-1.0.0`, ignorat de Git împreună cu datele brute.
+Raportul măsurat: [experiment V3](docs/ml/experiment-v3.md).
+[Matricea P1/P2 și corecțiile necesare](docs/ml/compatibility.md).
+[Dataseturi candidate și strategia DAiSEE](docs/ml/datasets.md).
+
+Instalare într-un venv activ: `python -m pip install -e ".[tabular,dev]"`.
+Pentru reproducerea exactă folosește Python și lock-ul din pachet, fără
+înlocuirea lock-ului istoric al proiectului. Comenzile nu descarcă date sau
+modele; datasetul se indică explicit.
+
+```powershell
+python -m audience_analysis.ai.tabular audit "C:\cale\Students Attention Detection Dataset.zip" --out artifacts/v3-audit.json
+python -m audience_analysis.ai.tabular train "C:\cale\Students Attention Detection Dataset.zip" --out artifacts/v3-experiment-nou --seed 42
+python -m audience_analysis.ai.tabular inspect artifacts/v3-experiment-nou
+python -m audience_analysis.ai.tabular evaluate artifacts/v3-experiment-nou "C:\cale\Students Attention Detection Dataset.zip" --trusted-local --out artifacts/v3-test-replay.json
+python -m audience_analysis.ai.tabular predict artifacts/v3-experiment-nou "C:\cale\attention_detection_dataset_v3.csv" --trusted-local --input-kind mendeley-v3 --row 0 --out artifacts/v3-prediction.json
+python -m audience_analysis.ai.tabular predict artifacts/v3-experiment-nou "C:\cale\measurements.csv" --trusted-local --input-kind p2-measurements --out artifacts/v3-p2-compatibility.json
+```
+
+`--row` este indexul rândului de date de la zero; fără el se procesează batch-ul.
+`--limit` limitează un batch. Intrările P2 sunt blocate până la validarea
+unităților și a caracteristicilor. Ieșirile includ status, schema, versiune,
+calibrare și `p_dataset_attentive`, cu None la incompatibilitate.
+`evaluate` reexecută strict testul exploratoriu înghețat; nu îl prezintă drept
+validare independentă. Modelul nu este antrenat/încărcat la import.
+
+Joblib poate executa cod la încărcare. `inspect` verifică JSON/hashuri fără
+deserializare; `--trusted-local` este permis numai pentru pachete generate
+local de tine. Hashurile nu autentifică un autor necunoscut.
+
+# DAiSEE pe schema video P2
+
+Flux separat: arhivă locală autorizată → manifest oficial → geometrie P2
+și agregate per clip de 10s → clasificare engagement 0–3. Se reutilizează
+YuNet, MediaPipe și estimatorii existenți, fără conversii Mendeley sau formule
+manuale de engagement. Importul nu descarcă date/modele și nu antrenează.
+
+```powershell
+python -m audience_analysis.video.daisee manifest "C:\cale\DAiSEE.zip" --research-authorized --out artifacts/daisee/manifest.json
+python -m audience_analysis.video.daisee extract artifacts/daisee/manifest.json "C:\cale\DAiSEE.zip" "C:\cale\face_landmarker.task" --out artifacts/daisee/features --workers 4
+python -m audience_analysis.ai.feature_engagement train artifacts/daisee/features/features.csv artifacts/daisee/features/extraction.json artifacts/daisee/manifest.json --out artifacts/daisee/model --seed 42
+```
+
+Sunt necesare opționalele `[tabular,video,vision]` într-un venv. Datasetul,
+rezultatele/cache-urile și ponderile rămân locale în artifacts, fără Git.
+`FeatureEngagementPredictor` este distinct de P1 MobileNetV3/GRU și de Mendeley;
+**UI/live rămân dezactivate**. [Experimentul și comenzile complete](docs/ml/daisee-p2-feature-experiment.md),
+[contractul/adaptorul](docs/ml/engagement-predictor-integration.md).
+
+Experimentul complet din 1 decembrie 2026: 8.571 clipuri etichetate încercate,
+8.385 ferestre eligibile, 16 fit-uri reale. Selecția pe validation a ales
+LogisticRegression pe eye features. Pe test: accuracy 34,49%, macro-F1 0,2165,
+față de Dummy accuracy 49,83%, macro-F1 0,1663. Balanced accuracy și MAE sunt
+mai slabe decât baseline-ul: **modelul nu este acceptabil pentru live/UI**.
+Raportul documentează separat un membru ZIP cu CRC invalid și 31 de erori
+de timestamp. Pachetul este exclusiv un rezultat de cercetare reproductibil.

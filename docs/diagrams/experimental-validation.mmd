@@ -1,0 +1,15 @@
+flowchart LR
+    AUTH["Materiale autorizate, identificatori anonimi<br/>protocol și timestampuri"] --> C["C01 - Calibration<br/>fotografii neutre / EAR deschis-închis"]
+    C --> CAL["CalibrationManager<br/>profil JSON + hashuri materiale / model"]
+    CAL --> D["D01 - Development<br/>procesare cu profil și parametri aleși"]
+    D --> DEV["CSV + receipt + DashboardSession development<br/>ajustare manuală numai pe D; repetă D dacă schimbi parametrii"]
+    DEV --> FREEZE["FrozenExperiment.create<br/>verifică C / D, cod, mediu, model, parametri<br/>plan JSON cu SHA256"]
+    FREEZE --> V["V01 - Independent Validation<br/>material nou, plan fix, fără recalibrare / optimizare"]
+    V --> RECEIPT["Măsurători + evenimente + processing receipt<br/>check_evaluation_data / check_receipt"]
+    AUTH --> MAN["Adnotări manuale independente<br/>clipiri, face_absent, condiții; referințe geometrice opționale"]
+    RECEIPT --> EVAL["validation.evaluate<br/>coverage și lipsuri; blink P / R / F1 și timpi<br/>MAE / RMSE numai cu referințe independente compatibile"]
+    MAN --> EVAL
+    FREEZE --> EVAL
+    EVAL --> REPORT["save_report: report.json + metrics.csv<br/>grafice opționale; metrici indisponibile = null / N/A"]
+    EVAL -->|"rezultatul evaluării în memorie"| DASH["ExperimentalDashboard / compare_sessions<br/>QtCharts, scenarii, goluri, comparație C / D / V"]
+    RECEIPT -->|"CSV și sesiuni experimentale"| DASH

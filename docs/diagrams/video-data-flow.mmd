@@ -1,0 +1,41 @@
+flowchart TB
+    A["UI REAL: selectare fișier autorizat + model .task"] --> B["MainWindow.start_source -> configure_source -> EngineController.start_source"]
+    B --> C["run_id nou; gate / scheduler / stores active; SourceWorker QThread"]
+    C --> D["FacialAnalysisSession creată în worker; MediaPipe VIDEO o dată"]
+    D --> E["FileSource.read -> FrameClock; BGR + frame_id + media_time_s"]
+    E --> EOF{"EOF / Stop / eroare?"}
+    EOF -->|"cadru disponibil"| F["FaceDetector YuNet -> FaceTracker IoU -> FramePacket"]
+    F --> FACE{"Față YuNet?"}
+    FACE -->|"nu"| NF["NO_FACE; golește builders; expiră trackuri"]
+    FACE -->|"da"| CROPS["cropuri analizabile; SequenceBuilder per track"]
+    F --> G["FacialAnalysisSession.process: MediaPipe pe cadrul complet, o singură dată"]
+    NF --> G
+    G --> MATCH{"Față MediaPipe și asociere unică?"}
+    MATCH -->|"da"| H["HeadPoseEstimator + EyeFeaturesEstimator -> VideoMeasurement"]
+    MATCH -->|"nu / ambiguă / eroare"| NA["Valori indisponibile + association_status; nu zero inventat"]
+    H --> T["TemporalAnalyzer.update; blink events cu praguri individuale"]
+    NA --> T
+    H --> O["VisualOrientationEstimator.update; calibrare explicită și coverage"]
+    NA --> O
+    T --> R["FacialFeatureResult + AnalyzedPreview cu același frame / run / track"]
+    O --> R
+    R --> X["FacialCSVExport + OrientationExport; toate cadrele procesate"]
+    R --> UI["FeatureStore / PreviewStore -> signals Qt -> MainWindow / SourceCard"]
+    CROPS --> Q{"Fereastră completă și timpi acceptați?"}
+    Q -->|"nu"| WAIT["INSUFFICIENT_DATA sau așteptare; continuă citirea"]
+    Q -->|"da"| S["PreparedSequence -> InferenceRequest -> LatestScheduler"]
+    S --> I["InferenceWorker unic; predictor construit la pornirea workerului"]
+    I --> M{"Pachet P1 încărcat?"}
+    M -->|"da"| P["RealPredictor: logits -> argmax -> ModelOutput"]
+    M -->|"nu"| U["MODEL_UNAVAILABLE; geometria continuă; fără Fake implicit"]
+    P --> PR["PredictionResult -> scheduler.complete + ResultGate -> istoric P1 UI"]
+    U --> PR
+    EOF -->|"EOF"| END["finally: închide captură / model / exporturi; summary și receipt dacă eligibil"]
+    END --> FINAL["END_OF_SOURCE după livrarea ultimelor rezultate P1; run_finished confirmă închiderea"]
+    EOF -->|"Stop / eroare"| STOP["Stop invalidează gate / stores / pending; Event cooperativ; export parțial"]
+    STOP --> CLOSE["finally + run_finished; eroarea este semnalată"]
+    CLOSE --> RESTART["Restart: start_source cu run_id nou; așteaptă vechiul worker al aceleiași surse"]
+    RESTART --> C
+    FINAL --> DASH["UI permite exportul directorului și încărcarea CSV în dashboard"]
+    CLOSE --> DASH
+    X --> DASH

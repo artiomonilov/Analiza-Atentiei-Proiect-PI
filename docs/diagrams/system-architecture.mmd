@@ -1,0 +1,92 @@
+flowchart TB
+    USER["Utilizator / materiale autorizate"] --> ENTRY["__main__.py / desktop.py / start-desktop.ps1"]
+    COMMON["Comun: contracts.py + config.py<br/>SourceConfig, FramePacket, PreparedSequence, rezultate"]
+    subgraph P3["P3 - Interfață, firul Qt principal"]
+        UI["ui/main_window.py<br/>Surse explicite, Start / Stop / Restart"]
+        CARD["ui/source_card.py + orientation_trend.py<br/>Preview asociat cadrului, geometrie, indice 0-100 sau N/A"]
+        HIST["ui/history.py<br/>Istoric P1 limitat și export CSV"]
+    end
+    ENTRY --> UI
+    UI -->|"comenzi + SourceConfig"| CTRL
+    COMMON -.-> CTRL
+    COMMON -.-> ML
+    subgraph P2["P2 - Motor și video"]
+        CTRL["engine/controller.py<br/>EngineController + ResultGate"]
+        SW["engine/workers.py: SourceWorker<br/>un QThread per sursă / rulare"]
+        SRC["video/sources.py + video_processor.FrameClock<br/>FileSource / LiveSource; o captură per sursă"]
+        DET["video/preprocessing.py + video/tracking.py<br/>YuNet, casete / cropuri, tracking IoU"]
+        PREP["video/sequences.py + video/preprocessing.prepare_bgr<br/>SequenceBuilder per track; RGB float32 TCHW"]
+        SCHED["engine/scheduler.py: LatestScheduler<br/>cozi limitate; alternare surse; înlocuire pending"]
+        IW["engine/workers.py: InferenceWorker<br/>un singur QThread pentru predictorul ML"]
+        STORE["PreviewStore / FeatureStore + engine/stats.py<br/>ultimele date, notificări limitate, statistici"]
+        BRIDGE["engine/facial.py: FacialAnalysisSession<br/>adaptor geometric executat în SourceWorker"]
+        CTRL -->|"creează / oprește"| SW
+        SW -->|"read"| SRC
+        SRC -->|"BGR + frame_id + timp"| DET
+        DET -->|"FramePacket + track_ids"| BRIDGE
+        DET -->|"crop BGR per track"| PREP
+        PREP -->|"InferenceRequest / PreparedSequence"| SCHED
+        SCHED -->|"o cerere la un moment dat"| IW
+        DET -->|"preview"| STORE
+        STORE -->|"poll + signals Qt; source_id / run_id"| CTRL
+        IW -->|"PredictionResult / MODEL_UNAVAILABLE"| CTRL
+    end
+    subgraph P1G["P1 - Geometrie și analiză temporală reutilizabile"]
+        LM["face_landmarker.py: MediaPipe Tasks VIDEO<br/>o instanță per sursă / rulare, maximum o față"]
+        GEOM["head_pose.py + eye_features.py<br/>matrice 4x4, yaw / pitch / roll, EAR și iris"]
+        TEMP["temporal_analysis.py<br/>ferestre 5 / 10 / 30 s, clipiri cu praguri individuale"]
+        ORIENT["ai/visual_orientation.py<br/>VisualOrientationEstimator, referință explicită, fereastră 10 s<br/>100 * (0.60 * head + 0.40 * eyes); nu atenție validată"]
+        DTO["facial_features.py + video_processor.measurement<br/>FacialFeatureResult / VideoMeasurement / availability"]
+        BRIDGE -->|"cadrul deja capturat"| LM
+        LM -->|"landmarks + matrice; asociere YuNet verificată"| GEOM
+        GEOM -->|"VideoMeasurement"| TEMP
+        GEOM -->|"yaw / pitch + irisuri existente"| ORIENT
+        TEMP --> DTO
+        ORIENT --> DTO
+        DTO -->|"AnalyzedPreview + rezultat același cadru"| STORE
+    end
+    subgraph P1ML["P1 - Predictor ML opțional, separat de geometrie"]
+        PKG["ai/package.py + ai/models.py + models.EngagementModel<br/>manifest.json + weights.pt; MobileNetV3 + mean / GRU"]
+        ML["ai/predictor.py: RealPredictor<br/>PreparedSequence -> ModelOutput, niveluri 0-3"]
+        DATA["ai/data.py + ai/evaluation.py + metrics.py<br/>manifest / cache NPZ / comparații offline"]
+        PKG -->|"pachet local compatibil, încărcat o dată"| ML
+        DATA -.->|"cache NPZ / validare offline prin CLI"| ML
+        IW -->|"predict, fără altă preprocesare"| ML
+        ML -->|"ModelOutput către worker"| IW
+    end
+    CTRL -->|"geometrie + preview sincronizat"| CARD
+    CTRL -->|"rezultate P1 separate"| HIST
+    subgraph EXP["Sistem experimental local, separat de controlul desktop D01"]
+        CAL["calibration.py / calibrate_session.py<br/>profil C01: neutru, EAR, irisuri"]
+        PLAN["experimental.py / experimental_session.py<br/>C01 -> D01 -> Freeze -> V01; hashuri și proveniență"]
+        DASH["ui/experimental_dashboard.py + dashboard_data.py<br/>PySide6 QtCharts; sesiuni, video pentru adnotare manuală"]
+        VAL["validation.py / run_validation.py<br/>coverage, clipiri, stabilitate; erori numai cu referințe"]
+        CAL --> PLAN
+        CAL -->|"profil opțional"| BRIDGE
+        PLAN -->|"plan înghețat: CLI D / V"| BRIDGE
+        DASH -->|"CSV + marcaje independente + configurație"| VAL
+        PLAN --> VAL
+    end
+    subgraph FILES["Stocare locală și exporturi"]
+        GEOOUT["facial_export.py + orientation_export.py<br/>measurements / temporal / blinks CSV<br/>visual_orientation CSV / JSONL / JSON + summary / receipt JSON"]
+        MLCSV["CSV istoric P1; separat de CSV geometric"]
+        REPORT["SessionStore, profils / plan JSON, conditions / manual CSV<br/>report.json + metrics.csv + comparații"]
+    end
+    BRIDGE -->|"scriere incrementală, independentă de UI"| GEOOUT
+    GEOOUT -->|"încărcare după Stop / EOF"| DASH
+    UI -->|"deschide dashboard după închiderea exportului"| DASH
+    HIST --> MLCSV
+    VAL --> REPORT
+    DASH --> REPORT
+    subgraph OTHER["Fluxuri alternative explicite, nu rulează în paralel automat"]
+        ALT["pipeline.py / vision.py / model_stats.py / terminal.py<br/>CLI imagine / video; expresii HF opționale"]
+        SOLO["run_video_analysis.py + video_processor.VideoProcessor<br/>geometrie standalone, fără motor P2"]
+        DEMO["--demo: FakePredictor + motor P2<br/>--ui-demo: DemoEngine; SIMULARE"]
+        LEGACY["app.py / legacy_ui.py / runtime.py<br/>prototip păstrat; run.ps1"]
+    end
+    ENTRY -.->|"image / video / --terminal"| ALT
+    ALT -->|"frames / windows CSV, summary JSON, errors.log"| REPORT
+    SOLO -->|"numai CSV-urile faciale"| GEOOUT
+    ENTRY -.->|"numai flag explicit"| DEMO
+    USER -.->|"run_video_analysis.py explicit"| SOLO
+    USER -.->|"run.ps1 / app.py explicit"| LEGACY

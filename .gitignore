@@ -18,5 +18,9 @@ exports/
 
 archive.zip
 models/*.task
+*.joblib
+*.pkl
+# Local tabular packages and raw datasets stay in ignored artifacts/data.
+*.zip
 build/
 dist/
