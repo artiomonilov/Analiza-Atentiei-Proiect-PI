@@ -1,0 +1,22 @@
+{
+  "experiment": "daisee-frozen-mnv3-mean-stage12-v1",
+  "seed": 42,
+  "acceptance_protocol": "configs/stage11-acceptance.json",
+  "acceptance_protocol_sha256": "dc1e33e8f56bf39fef6d21c9930be2187ce1f4ff6986be5c362eed81297ba9b2",
+  "cohort": "unchanged P2 eligible train 5255 / validation 1402; fail on extra loss",
+  "backbone": "MobileNetV3 Small ImageNet1K V1, frozen eval CPU",
+  "checkpoint_sha256": "047dcff4addef86ea5bc2eff13c9614dc11f47ab1160d0a71a25e7db994f4e1f",
+  "frame_count": 10,
+  "frame_times_seconds": [0,1,2,3,4,5,6,7,8,9],
+  "pooling": "arithmetic temporal mean of 576-dimensional frame embeddings",
+  "classifier": "linear 576 to 4",
+  "variants": ["unweighted", "balanced_train_inverse_frequency"],
+  "optimizer": "Adam",
+  "learning_rate": 0.001,
+  "max_epochs": 100,
+  "early_stopping_patience": 10,
+  "early_stopping_and_selection": "lexicographic validation macro-F1, balanced accuracy, lower ordinal MAE; prefer acceptance-passing candidates",
+  "test_policy": "No test extraction or new scoring in Stage12; old test already consulted",
+  "gru_policy": "Do not execute; report mean results before proposing a separate experiment",
+  "live_enabled": false
+}

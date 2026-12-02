@@ -1,0 +1,15 @@
+{
+  "protocol_version": "stage11-train-validation-only-v1",
+  "seed": 42,
+  "primary_cohort": "unchanged P2-eligible official train/validation clips",
+  "visual_representation": "ImageNet MobileNetV3 Small frozen, full-frame RGB, 10 ordered frames, temporal mean",
+  "selection_split": "validation",
+  "previous_test_role": "already consulted; no new model selection or blind generalization claim",
+  "minimum_macro_f1_gain_over_majority": 0.05,
+  "minimum_balanced_accuracy_gain_over_majority": 0.05,
+  "minimum_ordinal_mae_reduction_over_median": 0.05,
+  "minimum_validation_samples_per_class": 10,
+  "minimum_validation_participants": 10,
+  "final_generalization_requires": "new independent participants/data and frozen protocol",
+  "live_enabled": false
+}
