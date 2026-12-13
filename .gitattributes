@@ -1,0 +1,33 @@
+# Preserve the working-byte identities used by the existing ML source/config hashes.
+# Do not normalize algorithm hashes in Stage14: that would invalidate frozen packages.
+# Four historical P2 modules used CRLF; experiment Python/config files used LF.
+scripts/audit_stage14.py text eol=lf
+tests/video/test_stage14_audit.py text eol=lf
+configs/stage11-acceptance.json text eol=lf
+configs/stage12-training.json text eol=lf
+configs/stage13-training.json text eol=lf
+docs/ml/daisee-stage13-finetuning.md text eol=crlf
+scripts/finalize_stage13.ps1 text eol=lf
+scripts/package_stage13.py text eol=lf
+scripts/report_stage13.py text eol=lf
+scripts/run_stage13.ps1 text eol=lf
+scripts/stage13_inspect.py text eol=lf
+scripts/verify_stage13.py text eol=lf
+src/audience_analysis/ai/feature_engagement/training.py text eol=lf
+src/audience_analysis/ai/roi_model.py text eol=lf
+src/audience_analysis/ai/stage11_analysis.py text eol=lf
+src/audience_analysis/ai/stage12_training.py text eol=lf
+src/audience_analysis/ai/stage13_training.py text eol=lf
+src/audience_analysis/ai/tabular/training.py text eol=lf
+src/audience_analysis/ai/video_representation.py text eol=lf
+src/audience_analysis/video/face_roi.py text eol=lf
+src/audience_analysis/video/preprocessing.py text eol=crlf
+src/audience_analysis/video/sources.py text eol=crlf
+src/audience_analysis/video/stage12_cache.py text eol=lf
+src/audience_analysis/video/stage13_cache.py text eol=lf
+src/audience_analysis/video/tracking.py text eol=crlf
+src/audience_analysis/video/visual_sampling.py text eol=lf
+src/audience_analysis/video_processor.py text eol=crlf
+tests/ai/test_roi_model.py text eol=lf
+tests/ai/test_stage13_training.py text eol=lf
+tests/video/test_face_roi.py text eol=lf

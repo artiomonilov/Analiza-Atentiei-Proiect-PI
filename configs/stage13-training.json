@@ -1,0 +1,17 @@
+{
+  "experiment": "stage13-face-roi-and-last-two-blocks-v1",
+  "new_configurations": ["A_frozen", "B_partial"],
+  "seed": 42,
+  "checkpoint_sha256": "047dcff4addef86ea5bc2eff13c9614dc11f47ab1160d0a71a25e7db994f4e1f",
+  "acceptance_protocol_sha256": "dc1e33e8f56bf39fef6d21c9930be2187ce1f4ff6986be5c362eed81297ba9b2",
+  "roi": {"version":"p2-face-roi-imagenet-v1","frames":10,"margin":0.15,"min_face_pixels":40,"score_threshold":0.8,"tracker_iou":0.3,"tracker_max_missed_s":1.5},
+  "missing_policy": "Reject clip if any of ten frames lacks a unique, sufficiently large, stable-track ROI. Report every exclusion; no padding or person substitution.",
+  "comparison": "Common ROI-eligible train/validation; repeat existing Stage12 unweighted head configuration on matching full-frame embeddings as a reference, without a new configuration. Also report original published Stage12 metrics and coverage.",
+  "A_frozen": {"optimizer":"Adam","learning_rate":0.001,"max_epochs":100,"early_stopping_patience":10,"loss":"unweighted cross entropy","batch":"full pooled-feature batch; unchanged Stage12 head training"},
+  "B_partial": {"initialization":"best A weights","trainable":"convolutions/SE in original features[11:13] and head; all BatchNorm state and affine frozen","optimizer":"Adam","backbone_learning_rate":0.00001,"head_learning_rate":0.0001,"max_epochs":8,"early_stopping_patience":3,"batch_size":32,"gradient_clip_norm":1.0,"loss":"unweighted cross entropy","threads":2,"active_training_budget_minutes":90},
+  "early_stopping": "validation macro-F1, balanced accuracy, then lower MAE; same seed and acceptance criteria; no threshold tuning",
+  "promotion": "Require unchanged original absolute gates as well as matching-cohort gates; report attrition and independent-data requirement. No automatic promotion.",
+  "test_policy": "No test extraction or scoring; previously consulted test is not independent",
+  "gru_executed": false,
+  "live_enabled": false
+}
