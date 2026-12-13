@@ -4,7 +4,7 @@
 
 ### 1. Introducere
 
-Aplicația integrată separă **P1 — analiză facială și modele**, **P2 — captură și motor video** și **P3 — interfață PySide6**. Desktopul REAL folosește o singură captură per sursă, reutilizează rezultatele MediaPipe pentru geometrie și indicele experimental de orientare vizuală și păstrează separat predictorul ML de angajament. Nu măsoară atenția cognitivă. Schema descrie codul local din `integration/artiom-ilie-ema-ui`, inclusiv modificările de integrare necomise; nu este o promisiune că toate sunt deja publicate pe remote.
+Aplicația integrată separă **P1 — analiză facială și modele**, **P2 — captură și motor video** și **P3 — interfață PySide6**. Desktopul REAL folosește o singură captură per sursă, reutilizează rezultatele MediaPipe pentru geometrie și indicele experimental de orientare vizuală și păstrează separat predictorul ML de angajament. Nu măsoară atenția cognitivă. Integrarea este prezentă în istoricul branch-ului `codex/video-engagement-ml`; schema descrie arhitectura desktop, iar experimentele ML offline sunt documentate separat mai jos. Auditul Etapei 14 nu a executat push sau merge.
 
 ### 2. Schema principală
 
@@ -124,7 +124,7 @@ Sursă editabilă: [system-architecture.mmd](docs/diagrams/system-architecture.m
 | `calibration.py`, `experimental.py`, `validation.py`, `dashboard_data.py`, `ui/experimental_dashboard.py` | Profile C, dezvoltare D, freeze, V, adnotări/rapoarte | NumPy, PySide6 QtCharts | CSV, referințe independente, plan | Metrici justificate, sesiuni și rapoarte |
 | `pipeline.py`, `vision.py`, `model_stats.py`, `video_processor.py`, `legacy_*` | Fluxuri CLI / standalone / legacy separate | OpenCV, HF opțional, Qt legacy | Surse/argumente explicite | Rapoarte sau UI alternativă |
 
-Inventarul complet cu **65 fișiere Python de pachet + 7 scripturi root + 3 launchere**, simboluri, intrări/ieșiri și **188 muchii de import interne** este în [system-module-inventory.md](docs/system-module-inventory.md).
+Inventarul arhitectural istoric, anterior modulelor ML noi, cu **65 fișiere Python de pachet + 7 scripturi root + 3 launchere**, simboluri, intrări/ieșiri și **188 muchii de import interne** este în [system-module-inventory.md](docs/system-module-inventory.md).
 
 ### 4. Traseul unui videoclip
 
@@ -172,7 +172,7 @@ Instalarea și CLI-urile alternative sunt păstrate mai jos; lista completă de 
 
 ### 8. Limite actuale
 
-RealPredictor este implementat, dar nu este livrat un model real de angajament evaluat: canalul poate raporta MODEL_UNAVAILABLE în timp ce geometria continuă. MediaPipe procesează maximum o față și cere asociere sigură cu trackingul P2. Indicele vizual reprezintă aliniere față de o referință, cu `validated_for_attention=false`; nu este procent de atenție.
+RealPredictor este implementat. Există modele DAiSEE antrenate și evaluate offline, dar niciunul nu a trecut toate criteriile de acceptare și pachetele ROI nu sunt direct compatibile cu RealPredictor; canalul desktop poate raporta MODEL_UNAVAILABLE în timp ce geometria continuă. MediaPipe procesează maximum o față și cere asociere sigură cu trackingul P2. Indicele vizual reprezintă aliniere față de o referință, cu `validated_for_attention=false`; nu este procent de atenție.
 
 Desktopul REAL configurează sesiuni D01; evaluarea V01 cu plan înghețat se face prin instrumentele experimentale dedicate. Referința indicelui este specifică rulării și nu este transferată prin planul C→V; nici scorul nu are încă validare independentă. Dashboardul analizează CSV-ul geometric; sidecarurile scorului nu au un panou propriu acolo. Testele sintetice nu sunt validare pe persoane. [Limitări complete](docs/system-architecture.md#16-current-limitations).
 
@@ -191,7 +191,7 @@ geometria și nu reprezintă această comandă integrată.
 
 Prototip Python pentru **experimente pe materiale autorizate**, cu aplicație desktop, preprocesare comună și comparație R0/R1/R2. Etichetele estimate nu sunt măsurători ale atenției și nu sunt destinate evaluării sau monitorizării operaționale a studenților.
 
-Starea curentă a ramurii și toate taskurile P1: [bilanțul de finalizare](docs/artiom-branch-completion.md). Mediul separat verificat și versiunile: [docs/environment.md](docs/environment.md). Predictorul P1, manifestele și comparațiile sunt documentate în [docs/p1-data-model.md](docs/p1-data-model.md). Nu este furnizat un model de angajament evaluat pe DAiSEE.
+Bilanțul istoric al ramurii și taskurilor P1: [bilanțul de finalizare](docs/artiom-branch-completion.md). Mediul separat verificat și versiunile: [docs/environment.md](docs/environment.md). Predictorul P1, manifestele și comparațiile sunt documentate în [docs/p1-data-model.md](docs/p1-data-model.md). Starea ML actuală, inclusiv evaluările DAiSEE offline și limitele lor, este în [auditul Etapei 14](docs/ml/stage14-data-quality-audit.md).
 
 ## Interfață de terminal pentru cadre și videoclipuri
 
@@ -221,7 +221,7 @@ Modelul [jihedjabnoun/vit-face-emotion-recognition](https://huggingface.co/jihed
 
 Exemplele directe folosesc un mediu nou `.venv-local`; păstrează `.venv` original și orice mediu asociat unui V înghețat. Mediul verificat în această livrare este `.venv-completion`. Launcherul îl preferă dacă există și permite alegerea explicită prin `-PythonPath`; nu modifică mediile. `-AllowModelDownload` transmite autorizarea explicită de descărcare către CLI. Launcherul pornește Python cu UTF-8; pentru comenzile directe păstrează `$env:PYTHONUTF8="1"` în PowerShell.
 
-Modelul are șapte clase (`Anger`, `Disgust`, `Fear`, `Happiness`, `Neutral`, `Sadness`, `Surprise`) și se așteaptă la o față clară, proeminentă în imagine. MediaPipe Face Landmarker este opțional și necesită un fișier local `.task`: `--face-landmarker-model C:\cale\face_landmarker.task`. Adaptorul furnizează unghiurile geometrice ale capului și păstrează `unknown` pentru atenție. Modelul de angajament DAiSEE nu este furnizat, prin urmare rezultatul rămâne explicit „Model de angajament indisponibil”.
+Modelul are șapte clase (`Anger`, `Disgust`, `Fear`, `Happiness`, `Neutral`, `Sadness`, `Surprise`) și se așteaptă la o față clară, proeminentă în imagine. MediaPipe Face Landmarker este opțional și necesită un fișier local `.task`: `--face-landmarker-model C:\cale\face_landmarker.task`. Adaptorul furnizează unghiurile geometrice ale capului și păstrează `unknown` pentru atenție. Acest flux nu încarcă automat modelele DAiSEE offline; fără pachet P1 compatibil, rezultatul rămâne explicit „Model de angajament indisponibil”.
 
 ## MediaPipe Face Landmarker pe o fotografie
 
@@ -468,3 +468,38 @@ față de Dummy accuracy 49,83%, macro-F1 0,1663. Balanced accuracy și MAE sunt
 mai slabe decât baseline-ul: **modelul nu este acceptabil pentru live/UI**.
 Raportul documentează separat un membru ZIP cu CRC invalid și 31 de erori
 de timestamp. Pachetul este exclusiv un rezultat de cercetare reproductibil.
+
+## Etapele 12–14 — modele video și auditul datelor
+
+MobileNetV3 Small ImageNet + mean pooling a fost antrenat efectiv, apoi
+comparat cu Face ROI frozen (A) și Face ROI cu fine-tuning parțial (B).
+Pe aceeași cohortă validation ROI, n=1392:
+
+| Model | Accuracy | Balanced accuracy | Macro-F1 | MAE ↓ |
+|---|---:|---:|---:|---:|
+| Baseline majoritate / mediană ordinală | 56,97% | 25,00% | 0,181465 | 0,446121 |
+| Full-frame, configurație Stage12 refit pe cohorta comună | 51,01% | 25,92% | 0,243243 | 0,535920 |
+| A — Face ROI frozen | 47,20% | 26,37% | 0,243936 | 0,582615 |
+| B — Face ROI fine-tuned | 52,95% | 27,89% | 0,262671 | 0,518678 |
+
+A și B au recall zero pentru clasele 0/1, deși validation conține 22/134
+exemple. Niciun model nu a trecut toate criteriile. Testul oficial fusese
+consultat anterior; aceste comparații pe validation reutilizat nu sunt
+confirmări independente. Pachetele ROI necesită alt format și altă
+preprocesare decât RealPredictor; UI/live rămân dezactivate.
+
+Etapa 14 a verificat etichetele și cohortele existente fără antrenare sau
+inferență nouă. ROI păstrează 5080/5255 clipuri train și 1392/1402 validation,
+dar acoperirea train pe participant poate coborî la 58,54%. Nu există voturi
+individuale ale adnotatorilor în arhiva locală. GRU nu a fost pornit;
+recomandarea este definirea unor etichete independente pentru comportamente
+vizuale observabile și un protocol pe persoane/înregistrări noi.
+
+[Stage12](docs/ml/daisee-mobilenet-trained.md) ·
+[Stage13](docs/ml/daisee-stage13-finetuning.md) ·
+[Auditul datelor, spliturilor și validării](docs/ml/stage14-data-quality-audit.md) ·
+[Decizia de cercetare](docs/ml/stage14-research-decision.md) ·
+[Fișierele propuse pentru două commituri locale](docs/ml/stage14-commit-plan.md).
+
+Datele, imaginile, cache-urile și ponderile rămân locale și excluse din Git.
+Etichetele de engagement nu sunt măsurători validate ale atenției cognitive.
