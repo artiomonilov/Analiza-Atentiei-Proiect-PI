@@ -1,0 +1,10 @@
+{
+  "guided_calibration": true,
+  "calibration_seconds": 1.25,
+  "calibration_min_samples": 12,
+  "calibration_timeout_seconds": 15,
+  "window_seconds": 5,
+  "min_coverage": 0.60,
+  "min_valid_seconds": 2,
+  "min_samples": 10
+}

@@ -1,6 +1,6 @@
 """Aliniere geometrică experimentală; fără captură, inferență sau atenție cognitivă."""
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import hashlib
 import json
 import math
@@ -38,8 +38,11 @@ class OrientationConfig:
     calibration_timeout_seconds: float = 15.0
     calibration_head_spread_deg: float = 5.0
     calibration_iris_spread: float = .04
+    guided_calibration: bool = False
 
     def __post_init__(self):
+        if type(self.guided_calibration) is not bool:
+            raise ValueError("Opțiunea de calibrare asistată trebuie să fie booleană")
         for name in ("yaw_tolerance_deg", "pitch_tolerance_deg", "iris_x_tolerance", "iris_y_tolerance",
                      "window_seconds", "min_valid_seconds", "calibration_seconds", "calibration_timeout_seconds",
                      "calibration_head_spread_deg", "calibration_iris_spread"):
@@ -130,6 +133,8 @@ class OrientationResult:
     reference: OrientationReference | None
     calibration_generation: int = 0
     calibration_started_ms: int | None = None
+    calibration_valid_ms: int = 0
+    calibration_samples: int = 0
     validated_for_attention: bool = field(default=False, init=False)
     algorithm_version: str = field(default=ALGORITHM_VERSION, init=False)
 
@@ -226,6 +231,49 @@ class VisualOrientationEstimator:
                                  duration / 1000, count, self.calibration_status, status, reason, self.config, self.reference,
                                  self.calibration_generation, self.calibration_started)
 
+    def _guided_step(self, row):
+        """Fereastră mobilă. Aceleași verificări de stabilitate ca la calibrarea manuală."""
+        c = self.config
+        elapsed = row.timestamp_ms - self.calibration_started
+        if elapsed >= c.calibration_timeout_seconds * 1000:
+            self.calibrating = False
+            self.calibration_status = "REJECTED"
+            self.calibration.clear()
+            return self._result(row, "CALIBRATION_REJECTED", "Nu am găsit o poziție stabilă. Verifică lumina și reîncearcă.")
+
+        self.calibration.append(row)
+        horizon = max(2 * c.calibration_seconds * 1000, c.calibration_min_samples * c.max_gap_ms)
+        while self.calibration[0].timestamp_ms < row.timestamp_ms - horizon:
+            self.calibration.popleft()
+
+        # Cel mai scurt sufix suficient. O mișcare anterioară iese automat din selecție.
+        # Nu eliminăm eșantioane din mijloc și nu unim intervalele de o parte și alta a unui gol.
+        duration = count = 0
+        recent = []
+        for item in reversed(self.calibration):
+            if recent and recent[-1].valid and item.valid:
+                dt = recent[-1].timestamp_ms - item.timestamp_ms
+                if 0 < dt <= c.max_gap_ms:
+                    duration += dt
+            recent.append(item)
+            count += int(item.valid)
+            if count >= c.calibration_min_samples and duration >= c.calibration_seconds * 1000:
+                break
+
+        if not row.valid:
+            hint = "Aștept o față vizibilă și ambii ochi. Poți clipi normal."
+        elif count < c.calibration_min_samples or duration < c.calibration_seconds * 1000:
+            hint = "Privește centrul ecranului. Poți mișca ușor capul."
+        else:
+            try:
+                self.calibrate(reversed(recent))
+            except ValueError:
+                hint = "Poziția a variat. Caut automat un interval stabil."
+            else:
+                return self._result(row, "INSUFFICIENT_DATA", "Referință stabilită. Colectez date pentru prima estimare.")
+        return replace(self._result(row, "CALIBRATING", hint),
+                       calibration_valid_ms=duration, calibration_samples=count)
+
     def update(self, row):
         if type(row.timestamp_ms) is not int or row.timestamp_ms < 0:
             return self._result(row, "INVALID_TIMESTAMP", "Timestamp invalid")
@@ -248,6 +296,8 @@ class VisualOrientationEstimator:
             return self._result(row, "CALIBRATION_REQUIRED", "Ținta profilului geometric nu mai este validă")
         if self.calibrating:
             if self.calibration_started is None: self.calibration_started = row.timestamp_ms
+            if self.config.guided_calibration:
+                return self._guided_step(row)
             if len(self.calibration) == self.calibration.maxlen:
                 self.calibrating = False; self.calibration_status = "REJECTED"
                 return self._result(row, "CALIBRATION_REJECTED", "Buget de calibrare depășit; redu rata sau repetă")

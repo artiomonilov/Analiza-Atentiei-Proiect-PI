@@ -10,6 +10,7 @@ if (-not $Python) {
     $candidates = @(
         (Join-Path $projectRoot '.venv-local\Scripts\python.exe'),
         (Join-Path $projectRoot '.venv\Scripts\python.exe'),
+        (Join-Path $projectRoot '.venv-completion\Scripts\python.exe'),
         (Join-Path (Split-Path $projectRoot -Parent) '.venv-completion\Scripts\python.exe')
     )
     $Python = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1

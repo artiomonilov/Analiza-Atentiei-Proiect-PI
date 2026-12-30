@@ -1,0 +1,5 @@
+[
+  {"id":"S01","kind":"camera","location":"0"},
+  {"id":"S02","kind":"file","location":"clip-autorizat.mp4"},
+  {"id":"S03","kind":"network","location":"rtsp://camera.example.invalid/video"}
+]

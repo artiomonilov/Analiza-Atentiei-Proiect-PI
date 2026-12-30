@@ -1,0 +1,18 @@
+flowchart LR
+    F["Fișier autorizat"] --> C["P2 FileSource<br/>O captură / sursă"]
+    C --> B["Cadru BGR + frame_id<br/>timp media + source/run"]
+    B --> Y["YuNet<br/>resize + padding 320<br/>casete în cadrul original"]
+    Y --> T["Tracking IoU P2<br/>track local, fără identificare biometrică"]
+    B --> RGB["Copie contiguă RGB<br/>cadrul complet"]
+    RGB --> MP["P1 Face Landmarker VIDEO<br/>o inferență / cadru<br/>num_faces = 1"]
+    MP --> A{"Asociere unică<br/>cu trackul YuNet?"}
+    T --> A
+    A -->|da| H["Matrice facială 4x4<br/>SVD + yaw/pitch/roll în grade"]
+    A -->|da| E["Landmarks ochi în pixeli<br/>EAR și iris în reper local"]
+    A -->|nu| N["N/A + motiv<br/>fără valori zero fabricate"]
+    H --> W["Analiză temporală<br/>ferestre 5 / 10 / 30 s<br/>praguri individuale opționale"]
+    E --> W
+    N --> W
+    W --> D["Rezultat geometric<br/>același source/run/frame/time/track"]
+    D --> U["P3 preview + caracteristici<br/>Qt signals / stores"]
+    D --> X["CSV + disponibilitate<br/>dashboard după Stop / EOF"]

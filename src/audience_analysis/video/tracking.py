@@ -34,12 +34,38 @@ class FaceTracker:
         self.max_tracks = max_tracks
         self.tracks: dict[int, _Track] = {}
         self._next_id = 0
+        self._awaiting_reentry = False
 
     def reset(self) -> list[int]:
         """Uită toate fețele. Întoarce lista track_id-urilor încheiate."""
         ended = list(self.tracks)
         self.tracks.clear()
+        self._awaiting_reentry = False
         return ended
+
+    def update_detection(self, boxes, media_time_s, *, no_face, allow_brief_gap=False):
+        """Returnează ID-urile vizibile și ID-urile ale căror calcule trebuie anulate.
+
+        După o ratare păstrăm doar caseta geometrică, niciodată o cerere AI.
+        Poziția este un indiciu de continuitate, fără identificarea persoanei.
+        """
+        cancelled = []
+        if self._awaiting_reentry and not no_face:
+            old = next(iter(self.tracks.values()), None)
+            if (not allow_brief_gap or old is None or len(boxes) != 1
+                    or iou(old.box, boxes[0]) < .60):
+                cancelled.extend(self.reset())
+            self._awaiting_reentry = False
+
+        ids, ended = self.update(boxes, media_time_s)
+        cancelled.extend(ended)
+        if no_face:
+            if allow_brief_gap and not boxes and len(self.tracks) == 1:
+                cancelled.extend(self.tracks)
+                self._awaiting_reentry = True
+            else:
+                cancelled.extend(self.reset())
+        return ids, cancelled
 
     def update(self, boxes, media_time_s: float) -> tuple[tuple[int, ...], list[int]]:
         """Actualizează urmăririle cu casetele unui cadru nou."""

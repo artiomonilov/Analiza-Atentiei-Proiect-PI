@@ -26,13 +26,15 @@ def create_real_engine(output_root, engagement_model=None, *, engine_options=Non
         if package is None: raise ModelUnavailableError("Pachet P1 indisponibil")
         return RealPredictor(package, config)
     settings = {}
-    def configure(source, model, profile_path=None):
+    def configure(source, model, profile_path=None, *, auto_start=False):
         model = Path(model).resolve()
         if not model.is_file(): raise ValueError("Selectează modelul MediaPipe local .task")
         profile = json.loads(Path(profile_path).read_text(encoding="utf-8")) if profile_path else None
         if profile is not None: CalibrationManager.from_dict(profile)
         settings[source.source_id] = GeometryConfig(model, "D01", calibration=profile, output_dir=Path(output_root).resolve(),
-                                                   orientation_config=orientation_config)
+                                                   orientation_config=orientation_config,
+                                                   orientation_auto_calibrate=auto_start)
+    configure.supports_guided = True
     configure.forget = lambda source_id: settings.pop(source_id, None)
     options = dict(engine_options or {})
     options.setdefault("geometry_factory", lambda source, run: FacialAnalysisSession(source, run, settings[source.source_id]))
@@ -46,7 +48,11 @@ def launch(*, model_path=None, output_root=None, calibration_path=None, engageme
     app = QApplication.instance() or QApplication(sys.argv[:1])
     output_root = Path(output_root or "artifacts/ui-runs").resolve()
     from .ai.visual_orientation import OrientationConfig
-    orientation_config = OrientationConfig(**json.loads(Path(orientation_config_path).read_text(encoding="utf-8"))) if orientation_config_path else OrientationConfig()
+    if orientation_config_path:
+        options = json.loads(Path(orientation_config_path).read_text(encoding="utf-8-sig"))
+        orientation_config = OrientationConfig(**options)
+    else:
+        orientation_config = OrientationConfig(guided_calibration=True)
     engine, configure = create_real_engine(output_root, engagement_model, orientation_config=orientation_config)
     window = MainWindow(engine, mode="real", configure_source=configure, output_root=output_root,
                         model_path=model_path, calibration_path=calibration_path)

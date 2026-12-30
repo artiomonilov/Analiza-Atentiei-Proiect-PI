@@ -180,25 +180,43 @@ Timestampul/cadrul neordonat nu modifică istoricul; intrarea este ignorată cu 
 ## UI și pornire
 
 ```powershell
-& "C:\Users\artio\Desktop\AnalizaAtentiei\AnalizaAtentiei-ui-integration\start-desktop.ps1"
+Set-Location 'C:\Users\artio\Desktop\AnalizaAtentiei'
+.\start-desktop.ps1 -OrientationConfig .\configs\orientation_quick.json
 ```
 
-1. Selectează un videoclip autorizat, sursa și modelul MP local. Poți încărca
-   profilul geometric individual existent; nu sunt necesare weights P1 de angajament.
-2. Apasă Pornește. Modul REAL nu pornește automat surse la deschiderea aplicației.
-3. Apasă **Calibrează referința vizuală** când poziția aleasă este observabilă
-   și stabilă. Menține ambii ochi vizibili până la confirmarea READY.
-4. Urmărește **Indice experimental de orientare vizuală** în partea de sus a
-   cardului, componentele 0–1, acoperirea și explicația. Inițial este N/A.
-5. Graficul arată rezultate succesive ale ferestrei, nu probabilități de atenție.
-   Are maximum 240 actualizări vizibile și întrerupe curba la N/A/referință nouă.
-6. După Stop/EOF și finalizarea workerului, exportă directorul rezultatelor.
-   La restart sau track nou, calibrează din nou.
+1. Introdu un ID anonim, alege **Cameră — index explicit** și introdu indexul,
+   de exemplu `0`. Verifică modelul MediaPipe local și apasă **Pornește**.
+2. Cu **Calibrare la pornire** activată, privește centrul ecranului. Prima
+   poziție stabilă devine reper. Pentru fișiere și fluxuri de rețea, apasă
+   **Calibrează** când ajungi la poziția aleasă. Activează calibrarea automată
+   pentru aceste surse numai dacă începutul este un reper cunoscut.
+3. Profilul rapid caută un reper timp de cel mult 15 s. Reperul cere 1,25 s
+   valide și 12 observații. Prima estimare cere 3 s valide din fereastra de 5 s
+   și minimum 10 observații. Pornirea fără configurarea rapidă folosește praguri
+   de 2 s pentru reper și 6 s valide din fereastra de 10 s pentru estimare.
+4. Cardul afișează **Orientare vizuală** pe scara 0–100 față de reper. Datele
+   absente apar cu `—`. Pentru EAR, head pose și celelalte măsurători, bifează
+   **Detalii tehnice și predicții**. Graficul întrerupe curba la date absente sau
+   la un reper nou.
+5. **Listă la minimizare** păstrează vizibile ID-urile și orientarea surselor.
+   Ascunde lista înainte de a partaja ecranul. Folosește **Revino la sesiune**
+   pentru a redeschide fereastra principală.
+6. După **Oprește** sau finalul fișierului, așteaptă închiderea rulării, apoi
+   folosește **Exportă istoricul CSV** sau **Deschide raportul**. Recalibrează
+   când schimbi participantul ori poziția de referință.
+
+**Importă lista JSON** citește până la patru surse în total, inclusiv cele
+existente. Pornește de la `configs/surse.exemplu.json`, păstrează sursele
+autorizate și verifică lista afișată înainte de confirmare. Căile relative sunt
+raportate la directorul fișierului JSON. Sunt acceptate `file`, `camera` și
+URL-uri video directe RTSP(S) sau HTTP(S), fără credențiale, query sau fragment.
+Fiecare canal are propriul reper. Importul folosește modelul din formular, fără
+profil geometric individual comun.
 
 Cu parametri expliciți:
 
 ```powershell
-& "C:\Users\artio\Desktop\AnalizaAtentiei\AnalizaAtentiei-ui-integration\start-desktop.ps1" -OrientationConfig "configs/visual_orientation.example.json"
+.\start-desktop.ps1 -OrientationConfig .\configs\visual_orientation.example.json
 ```
 
 Alternativ, cu venv/PYTHONPATH configurate către acest worktree:

@@ -222,9 +222,14 @@ class SourceWorker(QThread):
                                       reverse=True)[:self.MAX_VISIBLE_FACES]
                     detection = replace(detection, boxes=tuple(detection.boxes[i] for i in selected),
                                         crops=tuple(detection.crops[i] for i in selected))
-                track_ids, ended = tracker.update(detection.boxes, media_time)
-                if detection.status == Status.NO_FACE:
-                    ended.extend(tracker.reset())
+                # Only interactive, unprofiled sessions can tolerate a brief detection gap.
+                session = getattr(geometry, "config", None)
+                allow_gap = (getattr(session, "role", None) == "development"
+                             and getattr(getattr(session, "orientation_config", None), "guided_calibration", False)
+                             and not getattr(geometry, "target_calibrated", True))
+                track_ids, ended = tracker.update_detection(
+                    detection.boxes, media_time, no_face=detection.status == Status.NO_FACE,
+                    allow_brief_gap=allow_gap)
                 self.scheduler.expire_tracks(self.source.source_id, self.run_id, ended)
                 for track_id in ended:
                     builders.pop(track_id, None)

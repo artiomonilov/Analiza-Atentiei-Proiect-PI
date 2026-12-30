@@ -86,7 +86,10 @@ class SourceCard(QWidget):
 
     def clear_orientation(self):
         self.orientation_pending = False
-        self.orientation_label.setText("Indice experimental de orientare vizuală: N/A")
+        if hasattr(self, "guide"):
+            self.orientation_label.setText("Orientare vizuală    —")
+        else:
+            self.orientation_label.setText("Indice experimental de orientare vizuală: N/A")
         self.orientation_details.setText("Referință necalibrată pentru această rulare.")
         self.orientation_trend.clear()
 
@@ -107,7 +110,9 @@ class SourceCard(QWidget):
             else:
                 return  # Nu reapare scorul vechii referințe după click, dintr-un cadru încă în tranzit.
         value = number(result.visual_orientation_score, 1)
-        self.orientation_label.setText("Indice experimental de orientare vizuală: " + value + (" / 100" if result.visual_orientation_score is not None else ""))
+        # În vizualizarea compactă, update_guides actualizează valoarea și explicația împreună.
+        if not hasattr(self, "guide"):
+            self.orientation_label.setText("Indice experimental de orientare vizuală: " + value + (" / 100" if result.visual_orientation_score is not None else ""))
         c = result.parameters
         self.orientation_details.setText(
             f"Cap: {number(result.head_alignment)} / 1 · Ochi: {number(result.eye_alignment)} / 1 · "

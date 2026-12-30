@@ -57,18 +57,20 @@ def test_desktop_calibrate_score_export_dashboard_replay_and_restart(qtbot, tmp_
         qtbot.waitUntil(lambda: ui.cards["S01"].latest is not None and
                         ui.cards["S01"].latest.visual_orientation.visual_orientation_score is not None, timeout=7000)
         card = ui.cards["S01"]
-        assert "Indice experimental de orientare vizuală" in card.orientation_label.text()
-        assert "probabilitate" in card.orientation_explanation.text() and "Nu este" in card.orientation_explanation.text()
+        qtbot.waitUntil(lambda: " / 100" in card.orientation_label.text(), timeout=2000)
+        assert "Orientare vizuală" in card.orientation_label.text()
+        assert "poziția de referință" in card.orientation_explanation.text()
+        assert "Atenția la curs rămâne necunoscută" in card.orientation_explanation.text()
         qtbot.waitUntil(lambda: card.current_run is None and len(completed) == 1, timeout=7000)
         directory = ui.completed_directory()
         result = card.latest.visual_orientation
         assert result.visual_orientation_score == pytest.approx(80)
-        assert "80.0 / 100" in card.orientation_label.text()
+        assert "—" in card.orientation_label.text()  # EOF nu afișează un scor live.
         assert result.head_alignment == 1 and result.eye_alignment == pytest.approx(.5)
         assert result.coverage == 1 and not result.validated_for_attention
         card.begin_orientation_calibration()
         card.show_orientation(result)
-        assert "N/A" in card.orientation_label.text()  # rezultat vechi încă în tranzit
+        assert "—" in card.orientation_label.text()  # rezultat vechi încă în tranzit
         card.orientation_pending = False; card.show_orientation(result)
         assert card.orientation_trend.points and card.orientation_trend.points[-1][1] == pytest.approx(80)
         assert "MODEL_UNAVAILABLE" in ui.model_label.text()
@@ -102,7 +104,7 @@ def test_desktop_calibrate_score_export_dashboard_replay_and_restart(qtbot, tmp_
         assert card.latest.visual_orientation.visual_orientation_score is None
         assert card.latest.visual_orientation.calibration_status == "UNCALIBRATED"
         ui.stop_source()
-        assert "N/A" in card.orientation_label.text()
+        assert "—" in card.orientation_label.text()
         assert not engine.calibrate_visual_orientation("S01", new_run)
         qtbot.waitUntil(lambda: len(completed) == 2, timeout=7000)
         ui.close(); qtbot.waitUntil(lambda: engine.is_shutdown and not ui.isVisible(), timeout=7000)
@@ -190,7 +192,7 @@ def test_ui_eof_during_calibration_keeps_na_components_and_coverage(qtbot, tmp_p
     ui.on_geometry(feature)
     ui.message_label.setText("Menține poziția")
     ui.on_status(SourceStatusEvent("end", "S01", card.current_run, Status.END_OF_SOURCE, "EOF"))
-    assert "N/A" in card.orientation_label.text()
+    assert "—" in card.orientation_label.text()
     assert "Acoperire: 0.0%" in card.orientation_details.text() and "Rulare încheiată" in card.orientation_details.text()
     assert not ui.message_label.text() and not ui.orientation_calibrate_button.isEnabled()
     ui.close(); qtbot.waitUntil(lambda: engine.is_shutdown)
